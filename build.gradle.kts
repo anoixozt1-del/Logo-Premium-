@@ -10,8 +10,8 @@ android {
         applicationId = "tm.logomaker"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 10
+        versionName = "1.9"
     }
     sourceSets {
         getByName("main") {
