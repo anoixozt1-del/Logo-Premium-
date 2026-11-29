@@ -33,6 +33,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +57,9 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -65,9 +68,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -114,24 +119,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-class Proj(val id: String, val layers: List<Layer>, val bg: Color, val time: Long, val bgs: Int = -1)
+class Proj(val id: String, val layers: List<Layer>, val bg: Color, val time: Long, val bgs: Int = -1, val canvasW: Int = 1080, val canvasH: Int = 1080)
 
 object Store {
     private fun dir(c: Context) = File(c.filesDir, "projects").apply { mkdirs() }
 
-    fun save(c: Context, id: String, layers: List<Layer>, bg: Color, bgs: Int = -1) {
+    fun save(c: Context, id: String, layers: List<Layer>, bg: Color, bgs: Int = -1, canvasW: Int = 1080, canvasH: Int = 1080) {
         val arr = JSONArray()
         layers.forEach { l ->
             arr.put(
                 JSONObject().put("id", l.id).put("k", l.kind.name).put("c", l.color.toArgb()).put("t", l.text)
                     .put("x", l.cx.toDouble()).put("y", l.cy.toDouble()).put("s", l.size.toDouble())
                     .put("r", l.rot.toDouble()).put("i", l.icon).put("f", l.font)
-                    .put("c2", l.color2?.toArgb() ?: JSONObject.NULL).put("sc", l.strokeColor?.toArgb() ?: JSONObject.NULL).put("sw", l.strokeWidth.toDouble()).put("sh", l.shadow).put("o", l.opacity.toDouble()).put("h", l.hidden).put("lk", l.locked).put("ap", l.assetPath).put("aa", l.assetAspect.toDouble())
+                    .put("c2", l.color2?.toArgb() ?: JSONObject.NULL).put("sc", l.strokeColor?.toArgb() ?: JSONObject.NULL).put("sw", l.strokeWidth.toDouble()).put("sh", l.shadow).put("o", l.opacity.toDouble()).put("h", l.hidden).put("lk", l.locked).put("ap", l.assetPath).put("aa", l.assetAspect.toDouble()).put("ts", l.textSpacing.toDouble()).put("tw", l.textWeight).put("it", l.italic).put("uc", l.allCaps).put("ml", l.multiline).put("ul", l.underline).put("vt", l.vertical).put("tb", l.textBg?.toArgb() ?: JSONObject.NULL).put("tbx", l.textBgX.toDouble()).put("tby", l.textBgY.toDouble()).put("ta", l.textAlign).put("dep", l.depth.toDouble()).put("sx", l.scaleX.toDouble()).put("sy", l.scaleY.toDouble()).put("cv", l.curve.toDouble()).put("ga", l.gradientAngle.toDouble()).put("dc", l.depthColor.toArgb()).put("da", l.depthAngle.toDouble()).put("os", l.outlineStyle)
             )
         }
         val target = File(dir(c), "$id.json")
         val temp = File(dir(c), "$id.json.tmp")
-        temp.writeText(JSONObject().put("bg", bg.toArgb()).put("bs", bgs).put("layers", arr).toString())
+        temp.writeText(JSONObject().put("bg", bg.toArgb()).put("bs", bgs).put("cw", canvasW).put("ch", canvasH).put("layers", arr).toString())
         if (!temp.renameTo(target)) {
             target.writeText(temp.readText())
             temp.delete()
@@ -150,9 +155,9 @@ object Store {
                 o.getDouble("r").toFloat(), o.getInt("i"), o.getInt("f"),
                 if (o.isNull("c2")) null else Color(o.getInt("c2")), o.getBoolean("sh"), o.getDouble("o").toFloat(),
                 o.optBoolean("h"), o.optBoolean("lk"),
-                if (o.isNull("sc")) null else Color(o.optInt("sc")), o.optDouble("sw", 0.0).toFloat(), o.optString("ap", ""), o.optDouble("aa", 1.0).toFloat()
+                if (o.isNull("sc")) null else Color(o.optInt("sc")), o.optDouble("sw", 0.0).toFloat(), o.optString("ap", ""), o.optDouble("aa", 1.0).toFloat(), o.optDouble("ts", 0.0).toFloat(), o.optInt("tw", 900), o.optBoolean("it"), o.optBoolean("uc"), o.optBoolean("ml"), o.optBoolean("ul"), o.optBoolean("vt"), if (o.isNull("tb")) null else Color(o.optInt("tb")), o.optDouble("tbx", 1.16).toFloat(), o.optDouble("tby", 1.16).toFloat(), o.optInt("ta", 1), o.optDouble("dep", 0.0).toFloat(), o.optDouble("sx", 1.0).toFloat(), o.optDouble("sy", 1.0).toFloat(), o.optDouble("cv", 0.0).toFloat(), o.optDouble("ga", 45.0).toFloat(), Color(o.optInt("dc", 0xFF34205F.toInt())), o.optDouble("da", 45.0).toFloat(), o.optInt("os", 0)
             )
-        }, Color(j.getInt("bg")), f.lastModified(), j.optInt("bs", -1))
+        }, Color(j.getInt("bg")), f.lastModified(), j.optInt("bs", -1), j.optInt("cw", 1080), j.optInt("ch", 1080))
     } catch (e: Exception) { null }
 
     fun list(c: Context): List<Proj> =
@@ -369,20 +374,19 @@ fun Home(onStart: (Int) -> Unit, onLibrary: () -> Unit) {
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = { onStart(-1) },
+                modifier = Modifier.size(62.dp),
                 containerColor = Color(0xFF9B78FF),
                 contentColor = Color.White,
-                shape = RoundedCornerShape(20.dp),
-                elevation = FloatingActionButtonDefaults.elevation(12.dp),
-                icon = {
-                    Canvas(Modifier.size(20.dp)) {
-                        drawLine(Color.White, Offset(size.width / 2, 2f), Offset(size.width / 2, size.height - 2f), strokeWidth = 5f, cap = StrokeCap.Round)
-                        drawLine(Color.White, Offset(2f, size.height / 2), Offset(size.width - 2f, size.height / 2), strokeWidth = 5f, cap = StrokeCap.Round)
-                    }
-                },
-                text = { Text("Täze dizaýn", fontWeight = FontWeight.ExtraBold, letterSpacing = .5.sp) }
-            )
+                shape = CircleShape,
+                elevation = FloatingActionButtonDefaults.elevation(12.dp)
+            ) {
+                Canvas(Modifier.size(27.dp)) {
+                    drawLine(Color.White, Offset(size.width / 2, 1f), Offset(size.width / 2, size.height - 1f), strokeWidth = 6f, cap = StrokeCap.Round)
+                    drawLine(Color.White, Offset(1f, size.height / 2), Offset(size.width - 1f, size.height / 2), strokeWidth = 6f, cap = StrokeCap.Round)
+                }
+            }
         }
     ) { pad ->
         if (tab == 0) Column(
@@ -421,67 +425,7 @@ fun Home(onStart: (Int) -> Unit, onLibrary: () -> Unit) {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("12+" to "Dizaýn temasy", "PNG" to "Ýokary hil", "SVG" to "Wektor eksport").forEach { (big, small) ->
-                    Column(Modifier.weight(1f).soft(18.dp, 8.dp).background(panel).border(1.dp, Color(0xFF302744), RoundedCornerShape(18.dp)).padding(vertical = 13.dp, horizontal = 10.dp)) {
-                        Text(big, color = Color(0xFFC5ADFF), fontWeight = FontWeight.Black, fontSize = 18.sp)
-                        Text(small, color = muted, fontSize = 9.sp, maxLines = 1)
-                    }
-                }
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (tab == 0) "Meşhur şablonlar" else "Ähli şablonlar", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Bir pikir saýla-da, özüňçe üýtget", color = muted, fontSize = 11.sp)
-                }
-                TextButton(onClick = { tab = 1 }) { Text("Ählisini gör", color = Color(0xFFBCA5FF), fontWeight = FontWeight.Bold) }
-            }
-            if (tab == 0) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
-                    items(Templates.size) { i ->
-                        Column(Modifier.width(126.dp).soft(20.dp, 8.dp).background(panel).border(1.dp, Color(0xFF34294C), RoundedCornerShape(20.dp)).clickable { onStart(i) }.padding(8.dp)) {
-                            Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) { render(Templates[i].layers, Templates[i].bg, tm, Templates[i].bgs) }
-                            Text(Templates[i].name, Modifier.padding(top = 8.dp, start = 3.dp, bottom = 3.dp), color = Color(0xFFECE6FA), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
-            } else {
-                LazyVerticalGrid(
-                    GridCells.Fixed(2), Modifier.heightIn(max = 720.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(Templates.size) { i ->
-                        Column(Modifier.fillMaxWidth().soft(20.dp, 8.dp).background(panel).border(1.dp, Color(0xFF34294C), RoundedCornerShape(20.dp)).clickable { onStart(i) }.padding(9.dp)) {
-                            Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) { render(Templates[i].layers, Templates[i].bg, tm, Templates[i].bgs) }
-                            Text(Templates[i].name, Modifier.padding(top = 8.dp), color = Color(0xFFECE6FA), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-
-            Text("STUDIO TOOLS", color = Color(0xFFBCA5FF), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Gatlaklar" to "Her element aýratyn", "Gradient" to "Iki reňkli öwüşgin").forEachIndexed { i, item ->
-                    Column(Modifier.weight(1f).soft(18.dp, 8.dp).background(panel).border(1.dp, Color(0xFF302744), RoundedCornerShape(18.dp)).padding(13.dp)) {
-                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(Color(0xFFB28AFF), Color(0xFFEB6BAF)))), contentAlignment = Alignment.Center) {
-                            TabIcon(if (i == 0) 9 else 4, Color.White)
-                        }
-                        Text(item.first, Modifier.padding(top = 9.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Text(item.second, color = muted, fontSize = 10.sp)
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("PNG + SVG" to "Arassa eksport", "Offline" to "Internetsiz işleýär").forEachIndexed { i, item ->
-                    Column(Modifier.weight(1f).soft(18.dp, 8.dp).background(panel).border(1.dp, Color(0xFF302744), RoundedCornerShape(18.dp)).padding(13.dp)) {
-                        Text(if (i == 0) "↗" else "◉", color = Color(0xFFC5ADFF), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                        Text(item.first, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Text(item.second, color = muted, fontSize = 10.sp)
-                    }
-                }
-            }
         } else {
             LazyVerticalGrid(
                 GridCells.Fixed(2), Modifier.padding(pad).fillMaxSize().background(ink),
@@ -968,8 +912,62 @@ data class Layer(
     val icon: Int = 0, val font: Int = 0,
     val color2: Color? = null, val shadow: Boolean = false, val opacity: Float = 1f,
     val hidden: Boolean = false, val locked: Boolean = false,
-    val strokeColor: Color? = null, val strokeWidth: Float = 0f, val assetPath: String = "", val assetAspect: Float = 1f
+    val strokeColor: Color? = null, val strokeWidth: Float = 0f, val assetPath: String = "", val assetAspect: Float = 1f,
+    val textSpacing: Float = 0f, val textWeight: Int = 900, val italic: Boolean = false, val allCaps: Boolean = false, val multiline: Boolean = false, val underline: Boolean = false, val vertical: Boolean = false,
+    val textBg: Color? = null, val textBgX: Float = 1.16f, val textBgY: Float = 1.16f,
+    val textAlign: Int = 1, val depth: Float = 0f,
+    val scaleX: Float = 1f, val scaleY: Float = 1f, val curve: Float = 0f,
+    val gradientAngle: Float = 45f, val depthColor: Color = Color(0xFF34205F),
+    val depthAngle: Float = 45f, val outlineStyle: Int = 0
 )
+
+/** Removes a near-uniform background connected to the image corners. */
+private fun makeBackgroundTransparent(sourcePath: String, context: Context): String? {
+    return try {
+        val src = BitmapFactory.decodeFile(sourcePath) ?: return null
+        val w = src.width; val h = src.height
+        if (w < 2 || h < 2) { src.recycle(); return null }
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val seen = BooleanArray(pixels.size)
+        val queue = IntArray(pixels.size)
+        val corners = intArrayOf(0, w - 1, (h - 1) * w, h * w - 1)
+        val tolerance = 58
+        for (seedIndex in corners.distinct()) {
+            val seed = pixels[seedIndex]
+            val sr = android.graphics.Color.red(seed)
+            val sg = android.graphics.Color.green(seed)
+            val sb = android.graphics.Color.blue(seed)
+            fun matches(color: Int): Boolean {
+                val dr = android.graphics.Color.red(color) - sr
+                val dg = android.graphics.Color.green(color) - sg
+                val db = android.graphics.Color.blue(color) - sb
+                return dr * dr + dg * dg + db * db <= tolerance * tolerance * 3
+            }
+            var head = 0; var tail = 0
+            if (!seen[seedIndex] && matches(pixels[seedIndex])) {
+                seen[seedIndex] = true; queue[tail++] = seedIndex
+            }
+            while (head < tail) {
+                val at = queue[head++]
+                pixels[at] = pixels[at] and 0x00FFFFFF
+                val x = at % w; val y = at / w
+                val neighbors = intArrayOf(if (x > 0) at - 1 else -1, if (x + 1 < w) at + 1 else -1,
+                    if (y > 0) at - w else -1, if (y + 1 < h) at + w else -1)
+                for (n in neighbors) if (n >= 0 && !seen[n] && matches(pixels[n])) {
+                    seen[n] = true; queue[tail++] = n
+                }
+            }
+        }
+        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        result.setPixels(pixels, 0, w, 0, 0, w, h)
+        val outDir = File(context.filesDir, "imported").apply { mkdirs() }
+        val outFile = File(outDir, "cutout_${System.currentTimeMillis()}.png")
+        val ok = outFile.outputStream().use { result.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        src.recycle(); result.recycle()
+        if (ok) outFile.absolutePath else null
+    } catch (_: Exception) { null }
+}
 
 private val importedImageCache = ConcurrentHashMap<String, ImageBitmap>()
 private fun importedImage(path: String): ImageBitmap? {
@@ -979,9 +977,11 @@ private fun importedImage(path: String): ImageBitmap? {
     } catch (_: Exception) { null }
 }
 
-fun DrawScope.render(layers: List<Layer>, bg: Color, tm: TextMeasurer, bgs: Int = -1) {
-    drawRect(bg)
-    if (bgs in Backs.indices) drawBack(Backs[bgs])
+fun DrawScope.render(layers: List<Layer>, bg: Color, tm: TextMeasurer, bgs: Int = -1, includeBackground: Boolean = true) {
+    if (includeBackground) {
+        drawRect(bg)
+        if (bgs in Backs.indices) drawBack(Backs[bgs])
+    }
     for (l in layers) {
         if (l.hidden) continue
         val c = Offset(l.cx * size.width, l.cy * size.height)
@@ -990,7 +990,7 @@ fun DrawScope.render(layers: List<Layer>, bg: Color, tm: TextMeasurer, bgs: Int 
         fun fill(o: Offset, shadow: Boolean) {
             val c2 = l.color2
             val b: Brush = if (shadow) SolidColor(Color.Black)
-            else if (c2 != null) Brush.linearGradient(listOf(l.color, c2), c - h + o, c + h + o)
+            else if (c2 != null) { val rad = Math.toRadians(l.gradientAngle.toDouble()); val dx = kotlin.math.cos(rad).toFloat() * s / 2f; val dy = kotlin.math.sin(rad).toFloat() * s / 2f; Brush.linearGradient(listOf(l.color, c2), c + Offset(-dx, -dy) + o, c + Offset(dx, dy) + o) }
             else SolidColor(l.color)
             val a = if (shadow) .35f * l.opacity else l.opacity
             val ct = c + o
@@ -1019,30 +1019,80 @@ fun DrawScope.render(layers: List<Layer>, bg: Color, tm: TextMeasurer, bgs: Int 
                         dstSize = IntSize(iw.toInt().coerceAtLeast(1), ih.toInt().coerceAtLeast(1)), alpha = a)
                 }
                 Kind.TEXT -> {
+                    val upperText = if (l.allCaps) l.text.uppercase() else l.text
+                    val displayText = if (l.vertical) upperText.toList().joinToString("\n") else upperText
+                    val textStyle = TextStyle(
+                        brush = b, alpha = a, fontSize = (s * 0.35f).toSp(),
+                        fontWeight = FontWeight(l.textWeight.coerceIn(100, 900)),
+                        fontStyle = if (l.italic) FontStyle.Italic else FontStyle.Normal,
+                        letterSpacing = l.textSpacing.sp,
+                        textDecoration = if (l.underline) TextDecoration.Underline else TextDecoration.None,
+                        textAlign = listOf(TextAlign.Start, TextAlign.Center, TextAlign.End)[l.textAlign.coerceIn(0, 2)],
+                        lineHeight = (s * .42f).toSp(),
+                        fontFamily = Fonts[l.font % Fonts.size]
+                    )
                     val r = tm.measure(
-                        AnnotatedString(l.text),
-                        TextStyle(
-                            brush = b, alpha = a, fontSize = (s * 0.35f).toSp(),
-                            fontWeight = FontWeight.Black, fontFamily = Fonts[l.font % Fonts.size]
-                        ),
-                        softWrap = false, maxLines = 1
+                        AnnotatedString(displayText), textStyle,
+                        softWrap = l.multiline, maxLines = if (l.multiline) 5 else 1
                     )
                     val top = ct - Offset(r.size.width / 2f, r.size.height / 2f)
+                    l.textBg?.let { bgColor ->
+                        val padX = (s * (l.textBgX - 1f) / 2f).coerceAtLeast(0f)
+                        val padY = (s * (l.textBgY - 1f) / 2f).coerceAtLeast(0f)
+                        drawRoundRect(bgColor, topLeft = top - Offset(padX, padY),
+                            size = Size(r.size.width + padX * 2f, r.size.height + padY * 2f),
+                            cornerRadius = CornerRadius((s * .06f).coerceAtLeast(4f)), alpha = l.opacity)
+                    }
+                    // Tekst üçin aýratyn kölege we 3D çuňluk effekti.
+                    if (l.shadow || l.depth > 0f) {
+                        val steps = if (l.depth > 0f) l.depth.toInt().coerceIn(1, 12) else 1
+                        for (step in steps downTo 1) {
+                            val rad = Math.toRadians(l.depthAngle.toDouble())
+                            val off = if (l.depth > 0f) step * (s * .006f) else s * .035f
+                            val depthOffset = Offset(kotlin.math.cos(rad).toFloat() * off, kotlin.math.sin(rad).toFloat() * off)
+                            val shade = tm.measure(AnnotatedString(displayText), textStyle.copy(
+                                color = (if (l.depth > 0f) l.depthColor else Color.Black).copy(alpha = if (l.depth > 0f) .92f else .42f), brush = null,
+                                drawStyle = androidx.compose.ui.graphics.drawscope.Fill
+                            ), softWrap = l.multiline, maxLines = if (l.multiline) 5 else 1)
+                            drawText(shade, topLeft = top + depthOffset)
+                        }
+                    }
                     if (l.strokeColor != null && l.strokeWidth > 0f) {
+                        if (l.outlineStyle == 1) {
+                            val glow = tm.measure(AnnotatedString(displayText), textStyle.copy(color = l.strokeColor.copy(alpha = .30f), brush = null, drawStyle = Stroke(width = l.strokeWidth * size.width / 1024f * 2.8f)), softWrap = l.multiline, maxLines = if (l.multiline) 5 else 1)
+                            drawText(glow, topLeft = top)
+                        }
                         val outline = tm.measure(
-                            AnnotatedString(l.text),
-                            TextStyle(color = l.strokeColor, fontSize = (s * 0.35f).toSp(),
-                                fontWeight = FontWeight.Black, fontFamily = Fonts[l.font % Fonts.size],
+                            AnnotatedString(displayText),
+                            textStyle.copy(color = l.strokeColor, brush = null,
                                 drawStyle = Stroke(width = l.strokeWidth * size.width / 1024f)),
-                            softWrap = false, maxLines = 1
+                            softWrap = l.multiline || l.vertical, maxLines = if (l.multiline || l.vertical) 20 else 1
                         )
                         drawText(outline, topLeft = top)
                     }
-                    drawText(r, topLeft = top)
+                    if (l.curve == 0f || displayText.length < 2) {
+                        drawText(r, topLeft = top)
+                    } else {
+                        val glyphs = displayText.map { ch -> tm.measure(AnnotatedString(ch.toString()), textStyle) }
+                        val totalWidth = glyphs.sumOf { it.size.width }.toFloat()
+                        var cursorX = ct.x - totalWidth / 2f
+                        val mid = (glyphs.size - 1) / 2f
+                        val curvePx = l.curve * size.width / 1024f
+                        glyphs.forEachIndexed { index, glyph ->
+                            val gw = glyph.size.width.toFloat()
+                            val norm = if (mid == 0f) 0f else (index - mid) / mid
+                            val yOff = -curvePx * (1f - norm * norm)
+                            val tangent = Math.toDegrees(kotlin.math.atan2((-2f * curvePx * norm / (totalWidth.coerceAtLeast(1f))).toDouble(), 1.0)).toFloat()
+                            val pivot = Offset(cursorX + gw / 2f, ct.y + yOff)
+                            rotate(tangent, pivot) { drawText(glyph, topLeft = Offset(cursorX, ct.y - glyph.size.height / 2f + yOff)) }
+                            cursorX += gw
+                        }
+                    }
                 }
             }
         }
         rotate(l.rot, c) {
+            scale(l.scaleX.coerceIn(.2f, 4f), l.scaleY.coerceIn(.2f, 4f), pivot = c) {
             if (l.shadow) fill(Offset(s * .04f, s * .04f), true)
             fill(Offset.Zero, false)
             if (l.kind != Kind.TEXT && l.strokeColor != null && l.strokeWidth > 0f) {
@@ -1054,6 +1104,7 @@ fun DrawScope.render(layers: List<Layer>, bg: Color, tm: TextMeasurer, bgs: Int 
                     Kind.TRI -> drawPath(Path().apply { moveTo(c.x, c.y - h.y); lineTo(c.x + h.x, c.y + h.y); lineTo(c.x - h.x, c.y + h.y); close() }, l.strokeColor, style = Stroke(sw), alpha = l.opacity)
                     else -> Unit
                 }
+            }
             }
         }
     }
@@ -1068,25 +1119,28 @@ private fun parseHexColor(raw: String): Color? = try {
 private val SvgFonts = listOf("sans-serif", "sans-serif", "serif", "monospace", "cursive")
 private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-fun toSvg(layers: List<Layer>, bg: Color, bgs: Int = -1): String {
-    val w = 1024f
-    val sb = StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1024\" height=\"1024\" viewBox=\"0 0 1024 1024\">")
+fun toSvg(layers: List<Layer>, bg: Color, bgs: Int = -1, canvasW: Int = 1024, canvasH: Int = 1024): String {
+    val w = canvasW.toFloat()
+    val h = canvasH.toFloat()
+    val sb = StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$canvasW\" height=\"$canvasH\" viewBox=\"0 0 $canvasW $canvasH\">")
     if (bgs in Backs.indices) {
         val bc = Backs[bgs].cols
         sb.append("<defs><linearGradient id=\"bgg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">")
         bc.forEachIndexed { i, c -> sb.append("<stop offset=\"${i / (bc.size - 1f)}\" stop-color=\"${hex(Color(c))}\"/>") }
-        sb.append("</linearGradient></defs><rect width=\"1024\" height=\"1024\" fill=\"url(#bgg)\"/>")
-    } else if (bg.alpha > 0f) sb.append("<rect width=\"1024\" height=\"1024\" fill=\"${hex(bg)}\"/>")
+        sb.append("</linearGradient></defs><rect width=\"$canvasW\" height=\"$canvasH\" fill=\"url(#bgg)\"/>")
+    } else if (bg.alpha > 0f) sb.append("<rect width=\"$canvasW\" height=\"$canvasH\" fill=\"${hex(bg)}\"/>")
     for (l in layers) {
         if (l.hidden) continue
-        val cx = l.cx * w; val cy = l.cy * w; val s = l.size * w
+        val cx = l.cx * w; val cy = l.cy * h; val s = l.size * w
         val x0 = cx - s / 2; val y0 = cy - s / 2
         if (l.kind == Kind.ART) Arts[l.icon % Arts.size].parts.forEachIndexed { k, q ->
             sb.append("<defs><linearGradient id=\"a${l.id}_$k\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"${hex(Color(q.a))}\"/><stop offset=\"1\" stop-color=\"${hex(Color(q.b))}\"/></linearGradient></defs>")
         }
         val c2 = l.color2
         val fill = if (c2 != null) {
-            sb.append("<defs><linearGradient id=\"g${l.id}\" gradientUnits=\"userSpaceOnUse\" x1=\"$x0\" y1=\"$y0\" x2=\"${x0 + s}\" y2=\"${y0 + s}\">")
+            val gr = Math.toRadians(l.gradientAngle.toDouble())
+            val gx = kotlin.math.cos(gr) * s / 2.0; val gy = kotlin.math.sin(gr) * s / 2.0
+            sb.append("<defs><linearGradient id=\"g${l.id}\" gradientUnits=\"userSpaceOnUse\" x1=\"${cx-gx}\" y1=\"${cy-gy}\" x2=\"${cx+gx}\" y2=\"${cy+gy}\">")
             sb.append("<stop offset=\"0\" stop-color=\"${hex(l.color)}\"/><stop offset=\"1\" stop-color=\"${hex(c2)}\"/></linearGradient></defs>")
             "url(#g${l.id})"
         } else hex(l.color)
@@ -1111,10 +1165,22 @@ fun toSvg(layers: List<Layer>, bg: Color, bgs: Int = -1): String {
                     val ih = if (aspect >= 1f) s / aspect else s
                     if (bytes == null) "" else "<image x=\"${cx - iw / 2}\" y=\"${cy - ih / 2}\" width=\"$iw\" height=\"$ih\" opacity=\"$op\" href=\"data:image/png;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}\"/>"
                 } catch (_: Exception) { "" }
-                Kind.TEXT -> "<text x=\"${cx + o}\" y=\"${cy + o}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"${s * .35f}\" font-weight=\"900\" font-family=\"${SvgFonts[l.font % 5]}\" paint-order=\"stroke fill\" $a>${esc(l.text)}</text>"
+                Kind.TEXT -> {
+                    val txt = if (l.allCaps) l.text.uppercase() else l.text
+                    val rendered = if (l.vertical) txt.toList().joinToString("\n") else txt
+                    val style = if (l.italic) "font-style=\"italic\"" else ""
+                    val deco = if (l.underline) "text-decoration=\"underline\"" else ""
+                    val anchor = listOf("start", "middle", "end")[l.textAlign.coerceIn(0, 2)]
+                    val shadow = if (l.shadow || l.depth > 0f) "filter=\"drop-shadow(2px 3px 2px #00000088)\"" else ""
+                    val textAttrs = "font-size=\"${s * .35f}\" font-weight=\"${l.textWeight.coerceIn(100, 900)}\" letter-spacing=\"${l.textSpacing}\" font-family=\"${SvgFonts[l.font % 5]}\" $style $deco $shadow paint-order=\"stroke fill\" $a"
+                    if (l.curve != 0f) {
+                        val bend = l.curve * 2f
+                        "<defs><path id=\"curve${l.id}\" d=\"M$x0 $cy Q$cx ${cy-bend} ${x0+s} $cy\"/></defs><text $textAttrs text-anchor=\"middle\"><textPath href=\"#curve${l.id}\" startOffset=\"50%\">${esc(rendered)}</textPath></text>"
+                    } else "<text x=\"${cx + o}\" y=\"${cy + o}\" text-anchor=\"$anchor\" dominant-baseline=\"central\" $textAttrs>${esc(rendered)}</text>"
+                }
             }
         }
-        sb.append("<g transform=\"rotate(${l.rot} $cx $cy)\">")
+        sb.append("<g transform=\"translate($cx $cy) rotate(${l.rot}) scale(${l.scaleX} ${l.scaleY}) translate(${-cx} ${-cy})\">")
         if (l.shadow && l.kind != Kind.IMAGE) sb.append(shape("#000000", s * .04f, .35f * l.opacity))
         sb.append(shape(fill, 0f, l.opacity)).append("</g>")
     }
@@ -1135,14 +1201,14 @@ fun exportSvg(ctx: Context, svg: String): Boolean {
     } catch (_: Exception) { false }
 }
 
-fun export(ctx: Context, layers: List<Layer>, bg: Color, tm: TextMeasurer, d: Density, bgs: Int = -1, px: Int = 2048): Boolean {
+fun export(ctx: Context, layers: List<Layer>, bg: Color, tm: TextMeasurer, d: Density, bgs: Int = -1, pxW: Int = 2048, pxH: Int = 2048, transparent: Boolean = false): Boolean {
     return try {
-        val bmp = ImageBitmap(px, px)
-        CanvasDrawScope().draw(d, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(bmp), Size(px.toFloat(), px.toFloat())) {
-            render(layers, bg, tm, bgs)
+        val bmp = ImageBitmap(pxW, pxH)
+        CanvasDrawScope().draw(d, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(bmp), Size(pxW.toFloat(), pxH.toFloat())) {
+            render(layers, bg, tm, bgs, includeBackground = !transparent)
         }
         val v = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "logo_${System.currentTimeMillis()}.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "logo_${pxW}x${pxH}_${System.currentTimeMillis()}${if (transparent) "_transparent" else ""}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LogoMaker")
         }
@@ -1159,7 +1225,19 @@ private val Palette = listOf(
     0xFF2EC4B6, 0xFF3A86FF, 0xFF8338EC, 0xFFFB5607, 0xFF06D6A0
 ).map { Color(it) }
 
-val Fonts = listOf(FontFamily.Default, FontFamily.SansSerif, FontFamily.Serif, FontFamily.Monospace, FontFamily.Cursive)
+private val FontNames = listOf(
+    "Standart", "Sans", "Sans ýeňil", "Sans inçe", "Sans giň", "Sans dar",
+    "Sans orta", "Sans goýy", "Sans gara", "Tegelek", "Serif", "Serif goýy",
+    "Mono", "Cursive", "Casual", "Fantasy", "Small Caps", "Sans condensed"
+)
+private val FontFamilies = listOf(
+    "sans-serif", "sans-serif", "sans-serif-light", "sans-serif-thin",
+    "sans-serif-condensed", "sans-serif-condensed-light", "sans-serif-medium",
+    "sans-serif-black", "sans-serif-black", "sans-serif-rounded", "serif",
+    "serif", "monospace", "cursive", "casual", "fantasy",
+    "sans-serif-smallcaps", "sans-serif-condensed-medium"
+)
+val Fonts = FontFamilies.map { FontFamily(android.graphics.Typeface.create(it, android.graphics.Typeface.NORMAL)) }
 
 val IconNames = listOf("Ýyldyz", "Ýürek", "Ýyldyrym", "Göwher", "Galkan", "Aý", "Täç", "Ýaprak", "Öý", "Ot")
 private val IconData = listOf(
@@ -1198,7 +1276,37 @@ private val BaseTemplates = listOf(
 )
 
 // Undo/Redo ähli redaktirleme ýagdaýyny, şol sanda fony hem saklaýar.
-private data class EditorSnapshot(val layers: List<Layer>, val bg: Color, val bgs: Int)
+private data class EditorSnapshot(val layers: List<Layer>, val bg: Color, val bgs: Int, val canvasW: Int, val canvasH: Int)
+
+@Composable
+private fun SoftIconButton(onClick: () -> Unit, enabled: Boolean, icon: String, contentDescription: String) {
+    Surface(
+        modifier = Modifier.padding(horizontal = 3.dp).size(36.dp).soft(50.dp, 8.dp).clickable(enabled = enabled, onClick = onClick),
+        shape = CircleShape,
+        color = if (enabled) Color(0xFF211A34) else Color(0xFF171321),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (enabled) Color(0xFF594477) else Color(0xFF30283C))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            EditorGlyph(icon, if (enabled) Color(0xFFD8C8FF) else Color(0xFF6D657C), Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun EditorGlyph(name: String, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val st = Stroke(width = (w * .105f).coerceAtLeast(1.5f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(w*x1,h*y1), Offset(w*x2,h*y2), style = st)
+        when (name) {
+            "undo" -> { line(.34f,.25f,.12f,.48f); line(.12f,.48f,.34f,.70f); drawArc(tint, 205f, 245f, false, Offset(w*.12f,h*.18f), Size(w*.76f,h*.68f), style=st) }
+            "redo" -> { line(.66f,.25f,.88f,.48f); line(.88f,.48f,.66f,.70f); drawArc(tint, -65f, 245f, false, Offset(w*.12f,h*.18f), Size(w*.76f,h*.68f), style=st) }
+            "download" -> { line(.5f,.08f,.5f,.62f); line(.28f,.42f,.5f,.64f); line(.5f,.64f,.72f,.42f); line(.18f,.78f,.82f,.78f) }
+            "crop" -> { line(.2f,.08f,.2f,.8f); line(.2f,.8f,.9f,.8f); line(.08f,.2f,.8f,.2f); line(.8f,.2f,.8f,.92f) }
+            "chevron-down" -> { line(.2f,.35f,.5f,.65f); line(.5f,.65f,.8f,.35f) }
+        }
+    }
+}
 
 // ---------- Logo Maker sahypasy ----------
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1220,10 +1328,16 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
     val future = remember { mutableStateListOf<EditorSnapshot>() }
     var bg by remember { mutableStateOf(loaded?.bg ?: if (initTpl >= 0) Templates[initTpl].bg else Color.White) }
     var bgs by remember { mutableIntStateOf(loaded?.bgs ?: if (initTpl >= 0) Templates[initTpl].bgs else -1) }
+    var canvasW by rememberSaveable { mutableIntStateOf(loaded?.canvasW ?: 1080) }
+    var canvasH by rememberSaveable { mutableIntStateOf(loaded?.canvasH ?: 1080) }
+    var sizeDialog by remember { mutableStateOf(false) }
+    var customW by rememberSaveable { mutableStateOf((loaded?.canvasW ?: 1080).toString()) }
+    var customH by rememberSaveable { mutableStateOf((loaded?.canvasH ?: 1080).toString()) }
     var cat by remember { mutableIntStateOf(0) }
     var sel by remember { mutableStateOf<Int?>(null) }
     var next by remember { mutableIntStateOf((layers.maxOfOrNull { it.id } ?: 0) + 1) }
     var tab by remember { mutableIntStateOf(if (initTpl >= 0 || loaded != null) 1 else 0) }
+    var toolsOpen by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
     var exp by remember { mutableStateOf(false) }
     var tgt by remember { mutableIntStateOf(0) }
@@ -1232,10 +1346,21 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
     var editingTextId by remember { mutableIntStateOf(-1) }
     var hexInput by remember { mutableStateOf("#8338EC") }
     var strokeHex by remember { mutableStateOf("#FFFFFF") }
-    fun snapshot() = EditorSnapshot(layers.toList(), bg, bgs)
+    var textHex by remember { mutableStateOf("#111111") }
+    var textBgHex by remember { mutableStateOf("#211A35") }
+    var textGradientHex by remember { mutableStateOf("#FF4D8D") }
+    var textStrokeHex by remember { mutableStateOf("#FFFFFF") }
+    var textToolPage by rememberSaveable { mutableIntStateOf(0) }
+    var textSizeInput by rememberSaveable { mutableStateOf("48") }
+    var textWidthInput by rememberSaveable { mutableStateOf("100") }
+    var textHeightInput by rememberSaveable { mutableStateOf("100") }
+    var textXInput by rememberSaveable { mutableStateOf("50") }
+    var textYInput by rememberSaveable { mutableStateOf("50") }
+    var lockTextAspect by rememberSaveable { mutableStateOf(true) }
+    fun snapshot() = EditorSnapshot(layers.toList(), bg, bgs, canvasW, canvasH)
     fun restore(state: EditorSnapshot) {
         layers.clear(); layers.addAll(state.layers)
-        bg = state.bg; bgs = state.bgs
+        bg = state.bg; bgs = state.bgs; canvasW = state.canvasW; canvasH = state.canvasH
     }
     fun snap() {
         hist.add(snapshot())
@@ -1282,14 +1407,31 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
         if (i >= 0 && j in layers.indices) { snap(); val l = layers.removeAt(i); layers.add(j, l) }
     }
     val cur = layers.firstOrNull { it.id == sel }
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { Triple(layers.toList(), bg, bgs) }.drop(1).collectLatest { (l, b, bs) ->
-            delay(500)
-            Store.save(ctx, pid, l, b, bs)
+    LaunchedEffect(cur?.id) {
+        cur?.takeIf { it.kind == Kind.TEXT }?.let {
+            textSizeInput = (it.size * 358f).toInt().toString()
+            textWidthInput = (it.scaleX * 100f).toInt().toString()
+            textHeightInput = (it.scaleY * 100f).toInt().toString()
+            textXInput = (it.cx * 100f).toInt().toString()
+            textYInput = (it.cy * 100f).toInt().toString()
         }
     }
-    DisposableEffect(Unit) { onDispose { Store.save(ctx, pid, layers.toList(), bg, bgs) } }
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { listOf(layers.toList(), bg, bgs, canvasW, canvasH) }.drop(1).collectLatest { state ->
+            delay(500)
+            @Suppress("UNCHECKED_CAST")
+            Store.save(ctx, pid, state[0] as List<Layer>, state[1] as Color, state[2] as Int, state[3] as Int, state[4] as Int)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { Store.save(ctx, pid, layers.toList(), bg, bgs, canvasW, canvasH) } }
+
+    fun exportCurrent(multiplier: Float = 1f, transparent: Boolean = false): Boolean {
+        val factor = minOf(multiplier, 4096f / maxOf(canvasW, canvasH).toFloat())
+        val outW = (canvasW * factor).toInt().coerceAtLeast(64)
+        val outH = (canvasH * factor).toInt().coerceAtLeast(64)
+        return export(ctx, layers.toList(), bg, tm, d, bgs, outW, outH, transparent)
+    }
 
     Scaffold(
         containerColor = Color(0xFF090711),
@@ -1311,34 +1453,41 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = { undo() }, enabled = hist.isNotEmpty()) { Text("Yza", color = Color(0xFFC8B6FF), fontWeight = FontWeight.Bold) }
-                    TextButton(onClick = { redo() }, enabled = future.isNotEmpty()) { Text("Gaýt", color = Color(0xFFC8B6FF), fontWeight = FontWeight.Bold) }
                     Box(Modifier.padding(end = 8.dp)) {
-                        Button(
-                            onClick = { exp = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9B78FF), contentColor = Color.White),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                        ) { Text("Eksport ↑", fontWeight = FontWeight.ExtraBold) }
+                        Surface(
+                            modifier = Modifier.soft(14.dp, 9.dp).clickable { exp = true },
+                            shape = RoundedCornerShape(14.dp), color = Color(0xFF8F68E8),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFBDA7FF))
+                        ) {
+                            Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                EditorGlyph("download", Color.White, Modifier.size(17.dp))
+                                Text("EKSPORT", fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, color = Color.White)
+                            }
+                        }
                         DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-                            DropdownMenuItem(text = { Text("PNG — 1024 px") }, onClick = {
+                            DropdownMenuItem(text = { Text("PNG — adaty ölçeg (${canvasW}×${canvasH})") }, onClick = {
                                 exp = false
-                                val ok = export(ctx, layers.toList(), bg, tm, d, bgs, 1024)
-                                Toast.makeText(ctx, if (ok) "PNG 1024px saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
+                                val ok = exportCurrent(1f)
+                                Toast.makeText(ctx, if (ok) "PNG ${canvasW}×${canvasH} saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
                             })
-                            DropdownMenuItem(text = { Text("PNG — 2048 px (HD)") }, onClick = {
+                            DropdownMenuItem(text = { Text("PNG — 2× HD") }, onClick = {
                                 exp = false
-                                val ok = export(ctx, layers.toList(), bg, tm, d, bgs, 2048)
-                                Toast.makeText(ctx, if (ok) "PNG 2048px saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
+                                val ok = exportCurrent(2f)
+                                Toast.makeText(ctx, if (ok) "PNG HD ölçegde saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
                             })
-                            DropdownMenuItem(text = { Text("PNG — 4096 px (4K)") }, onClick = {
+                            DropdownMenuItem(text = { Text("PNG — 4× (iň köp 4096 px)") }, onClick = {
                                 exp = false
-                                val ok = export(ctx, layers.toList(), bg, tm, d, bgs, 4096)
-                                Toast.makeText(ctx, if (ok) "PNG 4096px saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
+                                val ok = exportCurrent(4f)
+                                Toast.makeText(ctx, if (ok) "PNG ýokary ölçegde saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("PNG — dury fon (transparent)") }, onClick = {
+                                exp = false
+                                val ok = exportCurrent(1f, transparent = true)
+                                Toast.makeText(ctx, if (ok) "Dury PNG 2048px saklandy" else "Eksport şowsuz boldy", Toast.LENGTH_SHORT).show()
                             })
                             DropdownMenuItem(text = { Text("SVG (wektor)") }, onClick = {
                                 exp = false
-                                val ok = exportSvg(ctx, toSvg(layers.toList(), bg, bgs))
+                                val ok = exportSvg(ctx, toSvg(layers.toList(), bg, bgs, canvasW, canvasH))
                                 Toast.makeText(ctx, if (ok) "Saklandy: Download/LogoMaker" else "Ýalňyşlyk", Toast.LENGTH_SHORT).show()
                             })
                         }
@@ -1349,6 +1498,7 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
         },
         bottomBar = {
             Column {
+                if (toolsOpen) {
                 if (cur != null) Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1372,7 +1522,7 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                 ) {
                     Column(Modifier.padding(top = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(TabNames[tab], style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp))
-                        Box(Modifier.heightIn(min = 104.dp).fillMaxWidth()) {
+                        Box(Modifier.heightIn(min = 104.dp, max = 330.dp).fillMaxWidth()) {
                             val pad = PaddingValues(horizontal = 16.dp)
                             val gap = Arrangement.spacedBy(12.dp)
                             when (tab) {
@@ -1386,13 +1536,144 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                1 -> Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Button(onClick = { ask = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Tekst goş", fontWeight = FontWeight.Bold) }
-                                    LazyRow(horizontalArrangement = gap) {
-                                        items(Fonts.size) { i ->
-                                            Tile(listOf("Esasy", "Sans", "Serif", "Mono", "El ýazgy")[i], {
-                                                snap(); upd { if (it.kind == Kind.TEXT) it.copy(font = i) else it }
-                                            }) { Text("Aa", fontFamily = Fonts[i], fontSize = 22.sp, fontWeight = FontWeight.Black, color = pl.pri) }
+                                1 -> Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    val textLayer = cur?.takeIf { it.kind == Kind.TEXT }
+                                    Button(onClick = { ask = true; editingTextId = -1 }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("+ Tekst goş", fontWeight = FontWeight.Bold) }
+                                    Text("PRO TEXT STUDIO", color = pl.pri, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("Şrift", "Reňk", "Ölçeg", "Effekt", "Transform", "Fon").forEachIndexed { i, label ->
+                                            FilterChip(selected = textToolPage == i, onClick = { textToolPage = i }, label = { Text(label) })
+                                        }
+                                    }
+                                    if (textLayer == null) {
+                                        Text("Sazlamalary açmak üçin tekst elementini saýla ýa-da täze tekst goş.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                    } else when (textToolPage) {
+                                        0 -> {
+                                            Text("Taýýar tekst stilleri", style = MaterialTheme.typography.labelMedium)
+                                            val textPresets = listOf(
+                                                Triple("Neon", Color(0xFFFF4D8D), Color(0xFF8338EC)),
+                                                Triple("Altyn", Color(0xFFFFD166), Color(0xFFB7791F)),
+                                                Triple("Arassa", Color.White, Color(0xFFB8C5D6)),
+                                                Triple("Otly", Color(0xFFFF6B35), Color(0xFFFFD166)),
+                                                Triple("Gök", Color(0xFF48CAE4), Color(0xFF4361EE))
+                                            )
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                items(textPresets.size) { i -> val pr = textPresets[i]; AssistChip(onClick = { snap(); upd { it.copy(color = pr.second, color2 = pr.third, textWeight = 900, shadow = true, strokeColor = Color(0xFF171326), strokeWidth = 2f, depth = 2f) } }, label = { Text(pr.first) }) }
+                                            }
+                                            Text("Şrift maşgalasy", style = MaterialTheme.typography.labelMedium)
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                items(Fonts.size) { i -> Tile(FontNames[i], { snap(); upd { it.copy(font = i) } }) { Text("Aa Ää Ňň", fontFamily = Fonts[i], fontSize = 17.sp, color = pl.pri) } }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FilterChip(selected = textLayer.textWeight >= 700, onClick = { snap(); upd { it.copy(textWeight = if (it.textWeight >= 700) 400 else 900) } }, label = { Text("Bold") })
+                                                FilterChip(selected = textLayer.italic, onClick = { snap(); upd { it.copy(italic = !it.italic) } }, label = { Text("Italic") })
+                                                FilterChip(selected = textLayer.underline, onClick = { snap(); upd { it.copy(underline = !it.underline) } }, label = { Text("Underline") })
+                                                FilterChip(selected = textLayer.allCaps, onClick = { snap(); upd { it.copy(allCaps = !it.allCaps) } }, label = { Text("ABC") })
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Çep", "Orta", "Sag").forEachIndexed { i, label -> FilterChip(selected = textLayer.textAlign == i, onClick = { snap(); upd { it.copy(textAlign = i) } }, label = { Text(label) }) } }
+                                            Text("Harp aralygy: ${"%.1f".format(textLayer.textSpacing)}")
+                                            Slider(value = textLayer.textSpacing, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(textSpacing = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = -2f..12f)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FilterChip(selected = textLayer.multiline, onClick = { snap(); upd { it.copy(multiline = !it.multiline) } }, label = { Text("Köp setir") })
+                                                FilterChip(selected = textLayer.vertical, onClick = { snap(); upd { it.copy(vertical = !it.vertical) } }, label = { Text("Dikligine") })
+                                            }
+                                        }
+                                        1 -> {
+                                            Text("Reňk tekeri", style = MaterialTheme.typography.labelMedium)
+                                            Canvas(Modifier.fillMaxWidth().height(190.dp).pointerInput(textLayer.id) {
+                                                detectTapGestures { pt ->
+                                                    val cx = size.width / 2f; val cy = size.height / 2f
+                                                    val dx = pt.x - cx; val dy = pt.y - cy
+                                                    val radius = (hypot(dx, dy) / (minOf(cx, cy) * .88f)).coerceIn(0f, 1f)
+                                                    val hue = ((Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0).toFloat()
+                                                    val chosen = Color.hsv(hue, radius.coerceAtLeast(.12f), 1f)
+                                                    snap(); upd { it.copy(color = chosen, color2 = null) }; textHex = hex(chosen)
+                                                }
+                                            }) {
+                                                val radius = minOf(size.width, size.height) * .43f
+                                                drawCircle(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)), radius, center)
+                                                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .95f), Color.Transparent), center, radius), radius)
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Box(Modifier.size(30.dp).clip(CircleShape).background(textLayer.color))
+                                                OutlinedTextField(value = textHex, onValueChange = { textHex = it.take(9) }, label = { Text("HEX reňk") }, singleLine = true, modifier = Modifier.weight(1f))
+                                                Button(onClick = { parseHexColor(textHex)?.let { c -> snap(); upd { it.copy(color = c, color2 = null) } } ?: Toast.makeText(ctx, "HEX nädogry", Toast.LENGTH_SHORT).show() }) { Text("Goý") }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.White, Color.Black).forEach { c -> Box(Modifier.size(27.dp).clip(CircleShape).background(c).border(1.dp, Color.Gray, CircleShape).clickable { snap(); upd { it.copy(color = c, color2 = null) }; textHex = hex(c) }) } }
+                                            Text("Gradient", style = MaterialTheme.typography.labelMedium)
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(value = textGradientHex, onValueChange = { textGradientHex = it.take(9) }, label = { Text("Ikinji reňk") }, modifier = Modifier.weight(1f), singleLine = true)
+                                                Button(onClick = { parseHexColor(textGradientHex)?.let { c -> snap(); upd { it.copy(color2 = c) } } ?: Toast.makeText(ctx, "HEX nädogry", Toast.LENGTH_SHORT).show() }) { Text("Goý") }
+                                            }
+                                            Text("Gradient ugry: ${textLayer.gradientAngle.toInt()}°")
+                                            Slider(value = textLayer.gradientAngle, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(gradientAngle = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 0f..360f)
+                                        }
+                                        2 -> {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Tekst ölçegi", modifier = Modifier.weight(1f))
+                                                OutlinedTextField(value = textSizeInput, onValueChange = { textSizeInput = it.filter(Char::isDigit).take(4) }, modifier = Modifier.width(88.dp), singleLine = true, label = { Text("Size") })
+                                                TextButton(onClick = { val n = textSizeInput.toFloatOrNull(); if (n != null) { snap(); upd { it.copy(size = (n / 358f).coerceIn(.08f, 1.5f)) } } }) { Text("Goý") }
+                                            }
+                                            Text("Giňlik: ${(textLayer.scaleX * 100).toInt()}%")
+                                            Slider(value = textLayer.scaleX, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { if (lockTextAspect) it.copy(scaleX = v, scaleY = v) else it.copy(scaleX = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = .2f..3f)
+                                            Text("Beýiklik: ${(textLayer.scaleY * 100).toInt()}%")
+                                            Slider(value = textLayer.scaleY, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { if (lockTextAspect) it.copy(scaleX = v, scaleY = v) else it.copy(scaleY = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = .2f..3f)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(value = textWidthInput, onValueChange = { textWidthInput = it.filter(Char::isDigit).take(3) }, modifier = Modifier.weight(1f), label = { Text("Ini %") }, singleLine = true)
+                                                OutlinedTextField(value = textHeightInput, onValueChange = { textHeightInput = it.filter(Char::isDigit).take(3) }, modifier = Modifier.weight(1f), label = { Text("Beýiklik %") }, singleLine = true)
+                                                Button(onClick = { val w = textWidthInput.toFloatOrNull(); val h = textHeightInput.toFloatOrNull(); if (w != null && h != null) { snap(); upd { if (lockTextAspect) it.copy(scaleX = (w/100f).coerceIn(.2f,3f), scaleY = (w/100f).coerceIn(.2f,3f)) else it.copy(scaleX = (w/100f).coerceIn(.2f,3f), scaleY = (h/100f).coerceIn(.2f,3f)) } } }) { Text("Goý") }
+                                            }
+                                            Text("Harp aralygy: ${textLayer.textSpacing}")
+                                            Text("Ölçeg proporsiýasy: giňlik we beýiklik aýratyn dolandyrylýar")
+                                        }
+                                        3 -> {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                FilterChip(selected = textLayer.shadow, onClick = { snap(); upd { it.copy(shadow = !it.shadow) } }, label = { Text("Kölege") })
+                                                FilterChip(selected = textLayer.depth > 0f, onClick = { snap(); upd { it.copy(depth = if (it.depth > 0f) 0f else 4f) } }, label = { Text("3D") })
+                                            }
+                                            Text("3D çuňlugy: ${textLayer.depth.toInt()}")
+                                            Slider(value = textLayer.depth, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(depth = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 0f..16f)
+                                            Text("3D material reňki")
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { listOf(Color(0xFF34205F), Color(0xFFB7791F), Color(0xFF607D8B), Color.Black, Color(0xFF8A2BE2)).forEach { c -> Box(Modifier.size(28.dp).clip(CircleShape).background(c).clickable { snap(); upd { it.copy(depthColor = c) } }) } }
+                                            Text("3D ugruny sazla: ${textLayer.depthAngle.toInt()}°")
+                                            Slider(value = textLayer.depthAngle, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(depthAngle = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 0f..360f)
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(value = textStrokeHex, onValueChange = { textStrokeHex = it.take(9) }, label = { Text("Outline HEX") }, modifier = Modifier.weight(1f), singleLine = true)
+                                                Button(onClick = { parseHexColor(textStrokeHex)?.let { c -> snap(); upd { it.copy(strokeColor = c, strokeWidth = it.strokeWidth.coerceAtLeast(2f)) } } ?: Toast.makeText(ctx, "HEX nädogry", Toast.LENGTH_SHORT).show() }) { Text("Goý") }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Adaty", "Glow", "Galyň").forEachIndexed { i, label -> FilterChip(selected = textLayer.outlineStyle == i, onClick = { snap(); upd { it.copy(outlineStyle = i, strokeWidth = if (i == 2) 5f else it.strokeWidth.coerceAtLeast(2f)) } }, label = { Text(label) }) } }
+                                            Text("Outline galyňlygy: ${textLayer.strokeWidth.toInt()}")
+                                            Slider(value = textLayer.strokeWidth, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(strokeWidth = v, strokeColor = it.strokeColor ?: Color.White) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 0f..14f)
+                                            Text("Durulyk: ${(textLayer.opacity * 100).toInt()}%")
+                                            Slider(value = textLayer.opacity, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(opacity = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = .1f..1f)
+                                        }
+                                        4 -> {
+                                            Text("Aýlanma: ${textLayer.rot.toInt()}°")
+                                            Slider(value = textLayer.rot, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(rot = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = -180f..180f)
+                                            Text("Egri tekst: ${textLayer.curve.toInt()}")
+                                            Slider(value = textLayer.curve, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(curve = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = -100f..100f)
+                                            FilterChip(selected = lockTextAspect, onClick = { lockTextAspect = !lockTextAspect; if (lockTextAspect) { snap(); upd { it.copy(scaleY = it.scaleX) } } }, label = { Text(if (lockTextAspect) "Proporsiýa gulply" else "Proporsiýa erkin") })
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                OutlinedTextField(value = textXInput, onValueChange = { textXInput = it.filter(Char::isDigit).take(3) }, modifier = Modifier.weight(1f), label = { Text("X %") }, singleLine = true)
+                                                OutlinedTextField(value = textYInput, onValueChange = { textYInput = it.filter(Char::isDigit).take(3) }, modifier = Modifier.weight(1f), label = { Text("Y %") }, singleLine = true)
+                                                Button(onClick = { val x = textXInput.toFloatOrNull(); val y = textYInput.toFloatOrNull(); if (x != null && y != null) { snap(); upd { it.copy(cx = (x / 100f).coerceIn(-.5f, 1.5f), cy = (y / 100f).coerceIn(-.5f, 1.5f)) } } }) { Text("Goý") }
+                                            }
+                                            Text("Dört burçdan ulaltmak we aýlamak: kanwada saýlanan elementiň tutawajyny süýşür.")
+                                        }
+                                        5 -> {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Tekst fony", modifier = Modifier.weight(1f))
+                                                FilterChip(selected = textLayer.textBg != null, onClick = { snap(); upd { it.copy(textBg = if (it.textBg == null) Color(0xFF211A35) else null) } }, label = { Text(if (textLayer.textBg == null) "Goş" else "Aýyr") })
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Palette.take(8).forEach { c -> Box(Modifier.size(27.dp).clip(CircleShape).background(c).clickable { snap(); upd { it.copy(textBg = c) } }) } }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(value = textBgHex, onValueChange = { textBgHex = it.take(9) }, label = { Text("Fon HEX") }, modifier = Modifier.weight(1f), singleLine = true)
+                                                Button(onClick = { parseHexColor(textBgHex)?.let { c -> snap(); upd { it.copy(textBg = c) } } ?: Toast.makeText(ctx, "HEX nädogry", Toast.LENGTH_SHORT).show() }) { Text("Goý") }
+                                            }
+                                            Text("Fon ini: ${(textLayer.textBgX * 100).toInt()}%")
+                                            Slider(value = textLayer.textBgX, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(textBgX = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 1f..2.5f)
+                                            Text("Fon beýikligi: ${(textLayer.textBgY * 100).toInt()}%")
+                                            Slider(value = textLayer.textBgY, onValueChange = { v -> if (!opacityChanging) { snap(); opacityChanging = true }; upd { it.copy(textBgY = v) } }, onValueChangeFinished = { opacityChanging = false }, valueRange = 1f..2.5f)
                                         }
                                     }
                                 }
@@ -1503,6 +1784,22 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                                     }
                                 }
                                 else -> Column(Modifier.padding(horizontal = 16.dp)) {
+                                    if (cur?.kind == Kind.IMAGE) {
+                                        Button(onClick = {
+                                            val path = cur.assetPath
+                                            val output = makeBackgroundTransparent(path, ctx)
+                                            if (output != null) {
+                                                snap()
+                                                importedImageCache.remove(path)
+                                                upd { it.copy(assetPath = output) }
+                                                Toast.makeText(ctx, "Suratyň gyralaryndaky meňzeş fon aýryldy", Toast.LENGTH_LONG).show()
+                                            } else Toast.makeText(ctx, "Fony aýyrmak başartmady", Toast.LENGTH_SHORT).show()
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Text("Suratyň fonuny aýyr", fontWeight = FontWeight.Bold)
+                                        }
+                                        Text("Bellik: bu usul esasan burçlaryndaky birmeňzeş reňkli fonlarda gowy işleýär.",
+                                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(
                                             selected = cur?.shadow == true,
@@ -1555,11 +1852,14 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                         }
                     }
                 }
+                }
                 NavigationBar {
                     TabNames.forEachIndexed { i, n ->
                         NavigationBarItem(
-                            selected = tab == i, onClick = { tab = i },
-                            icon = { TabIcon(TabIcons[i], if (tab == i) cs.onSecondaryContainer else cs.onSurfaceVariant) },
+                            selected = toolsOpen && tab == i, onClick = {
+                                if (toolsOpen && tab == i) toolsOpen = false else { tab = i; toolsOpen = true }
+                            },
+                            icon = { TabIcon(TabIcons[i], if (toolsOpen && tab == i) cs.onSecondaryContainer else cs.onSurfaceVariant) },
                             label = { Text(n, fontSize = 10.sp, maxLines = 1) }
                         )
                     }
@@ -1569,7 +1869,15 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
     ) { pad ->
         Column(
             Modifier.padding(pad).fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF0D0A17), Color(0xFF171027), Color(0xFF0B0913)))),
+                .background(Brush.verticalGradient(listOf(Color(0xFF0D0A17), Color(0xFF171027), Color(0xFF0B0913))))
+                .pointerInput(toolsOpen) {
+                    if (toolsOpen) awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.pressed && !it.previousPressed }) toolsOpen = false
+                        }
+                    }
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1578,32 +1886,73 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("IŞ MEÝDANY", color = Color(0xFFBDA8FF), fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                     Text("Dizaýnyňy sazla", color = Color(0xFFEDE8FA), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
-                Surface(color = Color(0xFF211A34), shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF483768))) {
-                    Text("●  1:1", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = Color(0xFFC8B7FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    modifier = Modifier.soft(14.dp, 7.dp).clickable { customW = canvasW.toString(); customH = canvasH.toString(); sizeDialog = true },
+                    color = Color(0xFF211A34), shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF7055A6))
+                ) {
+                    Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EditorGlyph("crop", Color(0xFFC8B7FF), Modifier.size(15.dp))
+                        Text("${canvasW} × ${canvasH}", color = Color(0xFFE0D5FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        EditorGlyph("chevron-down", Color(0xFFC8B7FF), Modifier.size(13.dp))
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Canvas(
-                Modifier.padding(18.dp).aspectRatio(1f).soft(24.dp, 20.dp)
+                Modifier.padding(18.dp).aspectRatio(canvasW.toFloat() / canvasH.toFloat()).soft(24.dp, 20.dp)
                     .pointerInput(Unit) {
                         detectTapGestures { pt ->
-                            sel = layers.lastOrNull {
+                            toolsOpen = false
+                            val hit = layers.lastOrNull {
                                 !it.hidden && hypot(it.cx * size.width - pt.x, it.cy * size.height - pt.y) < it.size * size.width * 0.6f
-                            }?.id
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, rot ->
-                            if (layers.firstOrNull { it.id == sel }?.locked != true) upd {
-                                it.copy(
-                                    cx = it.cx + pan.x / size.width, cy = it.cy + pan.y / size.height,
-                                    size = (it.size * zoom).coerceIn(.05f, 1.5f), rot = it.rot + rot
-                                )
+                            }
+                            sel = hit?.id
+                            if (hit?.kind == Kind.TEXT && !hit.locked) {
+                                input = hit.text
+                                editingTextId = hit.id
+                                ask = true
                             }
                         }
+                    }
+                    .pointerInput(sel, lockTextAspect) {
+                        var corner = 0
+                        var rotateGrip = false
+                        detectDragGestures(
+                            onDragStart = { pt ->
+                                val chosen = layers.firstOrNull { it.id == sel }
+                                if (chosen != null) {
+                                    val cx = chosen.cx * size.width; val cy = chosen.cy * size.height
+                                    val half = chosen.size * size.width * .5f
+                                    val corners = listOf(Offset(cx-half,cy-half), Offset(cx+half,cy-half), Offset(cx-half,cy+half), Offset(cx+half,cy+half))
+                                    corner = corners.indexOfFirst { hypot(it.x-pt.x, it.y-pt.y) < 38f } + 1
+                                    rotateGrip = hypot(cx-pt.x, cy-half-48f-pt.y) < 30f
+                                }
+                            },
+                            onDrag = { change, delta ->
+                                val chosen = layers.firstOrNull { it.id == sel }
+                                if (chosen != null && !chosen.locked) {
+                                    when {
+                                        rotateGrip -> upd { it.copy(rot = (it.rot + delta.x * .7f).coerceIn(-180f, 180f)) }
+                                        corner > 0 -> {
+                                            val sx = if (corner == 1 || corner == 3) -1f else 1f
+                                            val sy = if (corner == 1 || corner == 2) -1f else 1f
+                                            upd { l ->
+                                                val dx = (delta.x * sx / size.width * 2f)
+                                                val dy = (delta.y * sy / size.height * 2f)
+                                                val nx = (l.scaleX + dx).coerceIn(.2f, 3f)
+                                                val ny = (l.scaleY + dy).coerceIn(.2f, 3f)
+                                                if (l.kind == Kind.TEXT && lockTextAspect) l.copy(scaleX = nx, scaleY = nx) else l.copy(scaleX = nx, scaleY = ny)
+                                            }
+                                        }
+                                        else -> upd { it.copy(cx = (it.cx + delta.x / size.width).coerceIn(-.5f, 1.5f), cy = (it.cy + delta.y / size.height).coerceIn(-.5f, 1.5f)) }
+                                    }
+                                    change.consume()
+                                }
+                            }
+                        )
                     }
             ) {
                 if (bg.alpha == 0f && bgs < 0) {
@@ -1616,19 +1965,97 @@ fun Maker(initTpl: Int, projId: String?, onBack: () -> Unit) {
                 layers.firstOrNull { it.id == sel }?.let { l ->
                     drawCircle(
                         Violet, l.size * size.width * .6f, Offset(l.cx * size.width, l.cy * size.height),
-                        style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f)))
+                        style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f)))
                     )
+                    val half = l.size * size.width * .5f
+                    val cx = l.cx * size.width; val cy = l.cy * size.height
+                    listOf(Offset(cx-half,cy-half), Offset(cx+half,cy-half), Offset(cx-half,cy+half), Offset(cx+half,cy+half)).forEach { grip ->
+                        drawCircle(Color.White, 11f, grip); drawCircle(Violet, 7f, grip)
+                    }
+                    val rotateHandle = Offset(cx, cy-half-48f)
+                    drawLine(Violet, Offset(cx, cy-half), rotateHandle, 3f)
+                    drawCircle(Color.White, 12f, rotateHandle); drawCircle(Pink, 7f, rotateHandle)
                 }
             }
             }
-            Text("SAKLANÝAR  •  ÄHLI ÜÝTGETMELER AWTOMATIKI", Modifier.padding(bottom = 10.dp), color = Color(0xFF807794), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SoftIconButton(onClick = { undo() }, enabled = hist.isNotEmpty(), icon = "undo", contentDescription = "Yza")
+                SoftIconButton(onClick = { redo() }, enabled = future.isNotEmpty(), icon = "redo", contentDescription = "Gaýt")
+            }
         }
+    }
+
+    if (sizeDialog) {
+        val presets = listOf(
+            Triple("Inedördül post / Profil", 1080, 1080),
+            Triple("Instagram Story / Reels", 1080, 1920),
+            Triple("Instagram post dik", 1080, 1350),
+            Triple("Facebook paýlaşma", 1200, 630),
+            Triple("YouTube thumbnail", 1280, 720),
+            Triple("YouTube kanal banner", 2560, 1440),
+            Triple("YouTube Shorts", 1080, 1920),
+            Triple("Telefon wallpaper", 1440, 3200),
+            Triple("HD ekran", 1920, 1080),
+            Triple("Full HD dik", 1080, 1920),
+            Triple("A4 dik", 2480, 3508),
+            Triple("A4 kese", 3508, 2480),
+            Triple("Pinterest pin", 1000, 1500),
+            Triple("WhatsApp status", 1080, 1920),
+            Triple("Cover / Landscape", 1600, 900)
+        )
+        AlertDialog(
+            onDismissRequest = { sizeDialog = false },
+            title = { Text("Suratyň ölçegini saýla") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    presets.forEach { preset ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (canvasW != preset.second || canvasH != preset.third) snap()
+                                canvasW = preset.second; canvasH = preset.third
+                                customW = canvasW.toString(); customH = canvasH.toString()
+                                sizeDialog = false
+                            },
+                            color = if (canvasW == preset.second && canvasH == preset.third) Color(0xFF3B2A5D) else Color(0xFF211A34),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF493768))
+                        ) {
+                            Row(Modifier.padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(preset.first, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("${preset.second} × ${preset.third}", fontSize = 10.sp, color = Color(0xFFC8B7FF))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color(0xFF493768), modifier = Modifier.padding(vertical = 5.dp))
+                    Text("Öz ölçegiňi giriz (px)", fontWeight = FontWeight.Bold, color = Color(0xFFE7DFFF))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(customW, { customW = it.filter(Char::isDigit).take(4) }, modifier = Modifier.weight(1f), label = { Text("Ini") }, singleLine = true)
+                        OutlinedTextField(customH, { customH = it.filter(Char::isDigit).take(4) }, modifier = Modifier.weight(1f), label = { Text("Boýy") }, singleLine = true)
+                    }
+                    Text("64–4096 px aralygynda ölçeg giriz.", color = Color(0xFFAAA2C5), fontSize = 10.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val w = customW.toIntOrNull(); val h = customH.toIntOrNull()
+                    if (w != null && h != null && w in 64..4096 && h in 64..4096) {
+                        if (canvasW != w || canvasH != h) snap()
+                        canvasW = w; canvasH = h; sizeDialog = false
+                    } else Toast.makeText(ctx, "64–4096 aralygynda dogry ölçeg giriz", Toast.LENGTH_SHORT).show()
+                }) { Text("Ölçegi ulan") }
+            },
+            dismissButton = { TextButton(onClick = { sizeDialog = false }) { Text("Ýap") } }
+        )
     }
 
     if (ask) AlertDialog(
         onDismissRequest = { ask = false; editingTextId = -1 },
         title = { Text(if (editingTextId >= 0) "Teksti redaktirle" else "Tekst goş") },
-        text = { OutlinedTextField(input, { input = it }, singleLine = true) },
+        text = { OutlinedTextField(input, { input = it }, singleLine = false, minLines = 1, maxLines = 5) },
         confirmButton = {
             TextButton(onClick = {
                 ask = false
